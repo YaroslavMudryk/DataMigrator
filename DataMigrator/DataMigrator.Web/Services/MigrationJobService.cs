@@ -6,22 +6,11 @@ using DataMigrator.Web.Models;
 
 namespace DataMigrator.Web.Services;
 
-public class MigrationJobService
+public class MigrationJobService(
+    MigrationDbContext context,
+    ILogger<MigrationJobService> logger,
+    Channel<MigrationJobModel> jobChannel)
 {
-    private readonly MigrationDbContext _context;
-    private readonly ILogger<MigrationJobService> _logger;
-    private readonly Channel<MigrationJobModel> _jobChannel;
-
-    public MigrationJobService(
-        MigrationDbContext context,
-        ILogger<MigrationJobService> logger,
-        Channel<MigrationJobModel> jobChannel)
-    {
-        _context = context;
-        _logger = logger;
-        _jobChannel = jobChannel;
-    }
-
     public async Task<Guid> CreateJobAsync(MigrationJobModel model)
     {
         var job = new MigrationJob
@@ -40,22 +29,22 @@ public class MigrationJobService
             TotalRecords = 0
         };
 
-        _context.MigrationJobs.Add(job);
-        await _context.SaveChangesAsync();
+        context.MigrationJobs.Add(job);
+        await context.SaveChangesAsync();
 
-        _logger.LogInformation($"Created migration job {job.Id}");
+        logger.LogInformation($"Created migration job {job.Id}");
         return job.Id;
     }
 
     public async Task EnqueueJobAsync(MigrationJobModel model)
     {
-        await _jobChannel.Writer.WriteAsync(model);
-        _logger.LogInformation($"Enqueued migration job {model.Id}");
+        await jobChannel.Writer.WriteAsync(model);
+        logger.LogInformation($"Enqueued migration job {model.Id}");
     }
 
     public async Task<List<MigrationJobModel>> GetAllJobsAsync()
     {
-        var jobs = await _context.MigrationJobs
+        var jobs = await context.MigrationJobs
             .OrderByDescending(j => j.CreatedAt)
             .ToListAsync();
 
@@ -64,13 +53,13 @@ public class MigrationJobService
 
     public async Task<MigrationJobModel?> GetJobByIdAsync(Guid id)
     {
-        var job = await _context.MigrationJobs.FindAsync(id);
+        var job = await context.MigrationJobs.FindAsync(id);
         return job != null ? MapToModel(job) : null;
     }
 
-    public async Task UpdateJobStatusAsync(Guid id, MigrationStatus status, string? errorMessage = null)
+    public async Task UpdateJobStatusAsync(Guid id, MigrationStatus status, string? errorMessage = null, int fetchDurationMs = 0, int insertDurationMs = 0)
     {
-        var job = await _context.MigrationJobs.FindAsync(id);
+        var job = await context.MigrationJobs.FindAsync(id);
         if (job != null)
         {
             job.Status = status;
@@ -89,30 +78,40 @@ public class MigrationJobService
                 job.ErrorMessage = errorMessage;
             }
 
-            await _context.SaveChangesAsync();
-            _logger.LogInformation($"Updated job {id} status to {status}");
+            if (fetchDurationMs > 0)
+            {
+                job.FetchDurationMs = fetchDurationMs;
+            }
+
+            if (insertDurationMs > 0)
+            {
+                job.InsertDurationMs = insertDurationMs;
+            }
+
+            await context.SaveChangesAsync();
+            logger.LogInformation($"Updated job {id} status to {status}");
         }
     }
 
     public async Task UpdateJobProgressAsync(Guid id, int recordsMigrated, int totalRecords)
     {
-        var job = await _context.MigrationJobs.FindAsync(id);
+        var job = await context.MigrationJobs.FindAsync(id);
         if (job != null)
         {
             job.RecordsMigrated = recordsMigrated;
             job.TotalRecords = totalRecords;
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
     }
 
     public async Task DeleteJobAsync(Guid id)
     {
-        var job = await _context.MigrationJobs.FindAsync(id);
+        var job = await context.MigrationJobs.FindAsync(id);
         if (job != null)
         {
-            _context.MigrationJobs.Remove(job);
-            await _context.SaveChangesAsync();
-            _logger.LogInformation($"Deleted migration job {id}");
+            context.MigrationJobs.Remove(job);
+            await context.SaveChangesAsync();
+            logger.LogInformation($"Deleted migration job {id}");
         }
     }
 
@@ -134,7 +133,9 @@ public class MigrationJobService
             CompletedAt = job.CompletedAt,
             RecordsMigrated = job.RecordsMigrated,
             TotalRecords = job.TotalRecords,
-            ErrorMessage = job.ErrorMessage
+            ErrorMessage = job.ErrorMessage,
+            FetchDurationMs = job.FetchDurationMs,
+            InsertDurationMs = job.InsertDurationMs
         };
     }
 }

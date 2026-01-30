@@ -32,6 +32,7 @@ public class Program
         builder.Services.AddScoped<SqlServerService>();
         builder.Services.AddScoped<MigrationJobService>();
         builder.Services.AddSingleton<MigrationHubService>();
+        builder.Services.AddSingleton<ResourceService>();
 
         // Register SignalR
         builder.Services.AddSignalR();
@@ -64,7 +65,7 @@ public class Program
             .AddInteractiveServerRenderMode();
 
         // Map SignalR hub
-        app.MapHub<MigrationHub>("/migrationhub");
+        app.MapHub<MigrationHub>("/migration-hub");
 
         app.Run();
     }

@@ -31,4 +31,22 @@ public class MigrationHubService(IHubContext<MigrationHub> hubContext)
             Message = message
         });
     }
+
+    public async Task SendFetchedRowsUpdate(Guid jobId, int fetchedRowCount)
+    {
+        await hubContext.Clients.Group(jobId.ToString()).SendAsync("ReceiveFetchedRows", new
+        {
+            FetchedRowCount = fetchedRowCount
+        });
+    }
+
+    public async Task SendTimingDetails(Guid jobId, int fetchDurationMs, int insertDurationMs)
+    {
+        await hubContext.Clients.Group(jobId.ToString()).SendAsync("ReceiveTimings", new
+        {
+            FetchDurationMs = fetchDurationMs,
+            InsertDurationMs = insertDurationMs,
+            TotalDurationMs = fetchDurationMs + insertDurationMs
+        });
+    }
 }

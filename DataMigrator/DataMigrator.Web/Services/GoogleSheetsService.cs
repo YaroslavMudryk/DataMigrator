@@ -1,8 +1,8 @@
+using DataMigrator.Web.Models;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Services;
 using Google.Apis.Sheets.v4;
-using Google.Apis.Sheets.v4.Data;
-using DataMigrator.Web.Models;
+using System.Text.RegularExpressions;
 
 namespace DataMigrator.Web.Services;
 
@@ -16,8 +16,8 @@ public class GoogleSheetsService
     private int _requestCount = 0;
     private readonly object _rateLimiterLock = new();
 
-    // Google Sheets API limit: 300 requests per minute (per user)
-    private const int MaxRequestsPerMinute = 300;
+    // Google Sheets API limit: 60 requests per minute (per user)
+    private const int MaxRequestsPerMinute = 60;
     private const int RateLimitWindowSeconds = 60;
 
     public GoogleSheetsService(IConfiguration configuration, ILogger<GoogleSheetsService> logger)
@@ -125,13 +125,14 @@ public class GoogleSheetsService
             for (int i = 0; i < headers.Count; i++)
             {
                 var columnName = headers[i]?.ToString() ?? $"Column{i + 1}";
+                var cleanColumnName = SanitizeColumnName(columnName);
                 sheetInfo.Columns.Add(new ColumnInfo
                 {
                     Name = columnName,
                     Index = i,
                     IsSelected = false,
                     DataType = ColumnDataType.Text,
-                    TargetColumnName = columnName
+                    TargetColumnName = cleanColumnName
                 });
             }
 
@@ -187,7 +188,7 @@ public class GoogleSheetsService
         }
     }
 
-    public async Task<List<IList<object>>> GetAllRowsAsync(string spreadsheetId, string sheetName)
+    public async Task<List<IList<object>>> GetAllRowsAsync(string spreadsheetId, string sheetName, Action<int>? onProgressUpdate = null)
     {
         if (_sheetsService == null)
         {
@@ -197,7 +198,7 @@ public class GoogleSheetsService
         try
         {
             var allRows = new List<IList<object>>();
-            var batchSize = 5000; // Fetch 1000 rows at a time
+            var batchSize = 5000; // Fetch 5000 rows at a time
             var startRow = 2; // Skip header row
             var hasMoreData = true;
 
@@ -215,6 +216,9 @@ public class GoogleSheetsService
                 {
                     allRows.AddRange(response.Values);
                     startRow = endRow + 1;
+                    
+                    // Notify about progress
+                    onProgressUpdate?.Invoke(allRows.Count);
                     
                     // If we got fewer rows than requested, we've reached the end
                     if (response.Values.Count < batchSize)
@@ -242,5 +246,23 @@ public class GoogleSheetsService
     public bool IsConfigured()
     {
         return _sheetsService != null;
+    }
+
+    private string SanitizeColumnName(string columnName)
+    {
+        if (string.IsNullOrWhiteSpace(columnName))
+            return "Column";
+        
+        // Replace spaces with underscores and remove invalid characters
+        var sanitized = Regex.Replace(columnName, @"[^\w]", "_");
+        
+        // Remove leading underscores and trim multiple underscores
+        sanitized = Regex.Replace(sanitized, @"_+", "_").Trim('_');
+        
+        // Ensure it doesn't start with a number or underscore
+        if (sanitized.Length == 0 || char.IsDigit(sanitized[0]))
+            sanitized = "col_" + sanitized;
+        
+        return sanitized;
     }
 }

@@ -20,6 +20,30 @@
     background-color: rgba(0,0,0,0.4);
 }
 
+.language-selector {
+    margin-right: 1rem;
+}
+
+    .language-selector .form-select {
+        background-color: rgba(255, 255, 255, 0.1);
+        border-color: rgba(255, 255, 255, 0.3);
+        color: white;
+        padding: 0.25rem 0.5rem;
+        font-size: 0.875rem;
+    }
+
+    .language-selector .form-select:focus {
+        background-color: rgba(255, 255, 255, 0.2);
+        border-color: white;
+        box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
+        color: white;
+    }
+
+    .language-selector .form-select option {
+        background-color: #333;
+        color: white;
+    }
+
 .navbar-brand {
     font-size: 1.1rem;
 }

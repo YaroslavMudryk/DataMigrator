@@ -4,6 +4,7 @@
 @inject PostgresService PostgresService
 @inject SqlServerService SqlServerService
 @inject MigrationJobService MigrationJobService
+@inject ResourceService ResourceService
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
 @using DataMigrator.Web.Models
@@ -23,174 +24,7 @@
         
         @if (_currentStep == 0)
         {
-            <!-- Step 1: Google Sheets Connection -->
-            <div class="step-content">
-                <h3>Connect to Google Sheets</h3>
-                <p class="text-muted">Enter your Google Sheets information to load the data structure.</p>
-
-                @if (!GoogleSheetsService.IsConfigured())
-                {
-                    <div class="alert alert-warning">
-                        <i class="bi bi-exclamation-triangle"></i>
-                        Google Sheets service is not configured. Please add the service account JSON file path in appsettings.json.
-                    </div>
-                }
-
-                <div class="row g-3">
-                    <div class="col-md-8">
-                        <label class="form-label">Spreadsheet ID</label>
-                        <input type="text" class="form-control" @bind="_spreadsheetId" 
-                               placeholder="Enter Google Sheets spreadsheet ID" />
-                        <small class="form-text text-muted">
-                            Find this in your spreadsheet URL: docs.google.com/spreadsheets/d/<strong>SPREADSHEET_ID</strong>/edit
-                        </small>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label">&nbsp;</label>
-                        <button type="button" class="btn btn-primary w-100" @onclick="LoadSheetsAsync" disabled="@_isLoading">
-                            @if (_isLoading)
-                            {
-                                <span class="spinner-border spinner-border-sm me-2"></span>
-                            }
-                            Load Sheets
-                        </button>
-                    </div>
-                </div>
-
-                @if (_availableSheets.Any())
-                {
-                    <div class="mt-4">
-                        <label class="form-label">Select Sheet</label>
-                        <select class="form-select" @bind="_selectedSheetName">
-                            <option value="">-- Select a sheet --</option>
-                            @foreach (var sheet in _availableSheets)
-                            {
-                                <option value="@sheet">@sheet</option>
-                            }
-                        </select>
-                    </div>
-
-                    @if (!string.IsNullOrEmpty(_selectedSheetName))
-                    {
-                        <button type="button" class="btn btn-secondary mt-3" @onclick="LoadSheetStructureAsync">
-                            Load Sheet Preview
-                        </button>
-                    }
-                }
-
-                @if (_sheetInfo != null)
-                {
-                    <div class="mt-4">
-                        <h4>Sheet Preview: @_sheetInfo.SheetName</h4>
-                        <div class="table-responsive">
-                            <table class="table table-sm table-bordered">
-                                <thead class="table-light">
-                                    <tr>
-                                        @foreach (var col in _sheetInfo.Columns)
-                                        {
-                                            <th>@col.Name</th>
-                                        }
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var row in _sheetInfo.SampleRows)
-                                    {
-                                        <tr>
-                                            @foreach (var cell in row)
-                                            {
-                                                <td>@cell</td>
-                                            }
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                }
-
-                @if (!string.IsNullOrEmpty(_errorMessage))
-                {
-                    <div class="alert alert-danger mt-3">
-                        <i class="bi bi-exclamation-circle"></i> @_errorMessage
-                    </div>
-                }
-            </div>
-        }
-        else if (_currentStep == 1)
-        {
-            <!-- Step 2: Column Mapping -->
-            <div class="step-content">
-                <h3>Select and Map Columns</h3>
-                <p class="text-muted">Choose which columns to migrate and specify their data types.</p>
-
-                @if (_sheetInfo != null)
-                {
-                    <div class="table-responsive">
-                        <table class="table table-hover">
-                            <thead class="table-light">
-                                <tr>
-                                    <th style="width: 50px;">
-                                        <input type="checkbox" class="form-check-input" 
-                                               @onclick="ToggleAllColumns" 
-                                               checked="@_sheetInfo.Columns.All(c => c.IsSelected)" />
-                                    </th>
-                                    <th>Source Column</th>
-                                    <th>Target Column Name</th>
-                                    <th>Data Type</th>
-                                    <th>Sample Values</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var col in _sheetInfo.Columns)
-                                {
-                                    <tr class="@(col.IsSelected ? "table-primary" : "")">
-                                        <td>
-                                            <input type="checkbox" class="form-check-input" 
-                                                   @bind="col.IsSelected" />
-                                        </td>
-                                        <td>
-                                            <strong>@col.Name</strong>
-                                        </td>
-                                        <td>
-                                            <input type="text" class="form-control form-control-sm" 
-                                                   @bind="col.TargetColumnName" 
-                                                   disabled="@(!col.IsSelected)" />
-                                        </td>
-                                        <td>
-                                            <select class="form-select form-select-sm" 
-                                                    @bind="col.DataType" 
-                                                    disabled="@(!col.IsSelected)">
-                                                @foreach (var type in Enum.GetValues<ColumnDataType>())
-                                                {
-                                                    <option value="@type">@type</option>
-                                                }
-                                            </select>
-                                        </td>
-                                        <td>
-                                            <small class="text-muted">
-                                                @string.Join(", ", _sheetInfo.SampleRows
-                                                    .Where(r => col.Index < r.Count)
-                                                    .Select(r => r[col.Index]?.ToString() ?? "")
-                                                    .Where(v => !string.IsNullOrEmpty(v))
-                                                    .Take(3))
-                                            </small>
-                                        </td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="alert alert-info mt-3">
-                        <i class="bi bi-info-circle"></i>
-                        Selected columns: <strong>@_sheetInfo.Columns.Count(c => c.IsSelected)</strong>
-                    </div>
-                }
-            </div>
-        }
-        else if (_currentStep == 2)
-        {
-            <!-- Step 3: Database Connection -->
+            <!-- Step 1: Database Connection -->
             <div class="step-content">
                 <h3>Database Configuration</h3>
                 <p class="text-muted">Configure your target database connection.</p>
@@ -295,7 +129,8 @@
                                 }
                                 else
                                 {
-                                    <select class="form-select" @bind="_targetTableName">
+                                    <select class="form-select" value="@_targetTableName"
+                                            @onchange="@(async (ChangeEventArgs e) => { _targetTableName = e.Value?.ToString() ?? string.Empty; await LoadTableColumnsAsync(_targetTableName); })">
                                         <option value="">-- Select a table --</option>
                                         @foreach (var table in _availableTables)
                                         {
@@ -303,6 +138,203 @@
                                         }
                                     </select>
                                 }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        else if (_currentStep == 1)
+        {
+            <!-- Step 2: Google Sheets Connection -->
+            <div class="step-content">
+                <h3>Connect to Google Sheets</h3>
+                <p class="text-muted">Enter your Google Sheets information to load the data structure.</p>
+
+                @if (!GoogleSheetsService.IsConfigured())
+                {
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        Google Sheets service is not configured. Please add the service account JSON file path in appsettings.json.
+                    </div>
+                }
+
+                <div class="row g-3">
+                    <div class="col-md-8">
+                        <label class="form-label">Spreadsheet ID</label>
+                        <input type="text" class="form-control" @bind="_spreadsheetId" 
+                               placeholder="Enter Google Sheets spreadsheet ID" />
+                        <small class="form-text text-muted">
+                            Find this in your spreadsheet URL: docs.google.com/spreadsheets/d/<strong>SPREADSHEET_ID</strong>/edit
+                        </small>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">&nbsp;</label>
+                        <button type="button" class="btn btn-primary w-100" @onclick="LoadSheetsAsync" disabled="@_isLoading">
+                            @if (_isLoading)
+                            {
+                                <span class="spinner-border spinner-border-sm me-2"></span>
+                            }
+                            Load Sheets
+                        </button>
+                    </div>
+                </div>
+
+                @if (_availableSheets.Any())
+                {
+                    <div class="mt-4">
+                        <label class="form-label">Select Sheet</label>
+                        <select class="form-select" @bind="_selectedSheetName">
+                            <option value="">-- Select a sheet --</option>
+                            @foreach (var sheet in _availableSheets)
+                            {
+                                <option value="@sheet">@sheet</option>
+                            }
+                        </select>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_selectedSheetName))
+                    {
+                        <button type="button" class="btn btn-secondary mt-3" @onclick="LoadSheetStructureAsync">
+                            Load Sheet Preview
+                        </button>
+                    }
+                }
+
+                @if (_sheetInfo != null)
+                {
+                    <div class="mt-4">
+                        <h4>Sheet Preview: @_sheetInfo.SheetName</h4>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered">
+                                <thead class="table-light">
+                                    <tr>
+                                        @foreach (var col in _sheetInfo.Columns)
+                                        {
+                                            <th>@col.Name</th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in _sheetInfo.SampleRows)
+                                    {
+                                        <tr>
+                                            @foreach (var cell in row)
+                                            {
+                                                <td>@cell</td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+
+                @if (!string.IsNullOrEmpty(_errorMessage))
+                {
+                    <div class="alert alert-danger mt-3">
+                        <i class="bi bi-exclamation-circle"></i> @_errorMessage
+                    </div>
+                }
+            </div>
+        }
+        else if (_currentStep == 2)
+        {
+            <!-- Step 3: Column Mapping -->
+            <div class="step-content">
+                <h3>Select and Map Columns</h3>
+                <p class="text-muted">Choose which columns to migrate and specify their data types.</p>
+
+                @if (_sheetInfo != null)
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 50px;">
+                                        <input type="checkbox" class="form-check-input" 
+                                               @onclick="ToggleAllColumns" 
+                                               checked="@_sheetInfo.Columns.All(c => c.IsSelected)" />
+                                    </th>
+                                    <th>Source Column</th>
+                                    @if (_createNewTable)
+                                    {
+                                        <th>Target Column Name</th>
+                                    }
+                                    else
+                                    {
+                                        <th>Map to Existing Column</th>
+                                    }
+                                    <th>Data Type</th>
+                                    <th>Sample Values</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var col in _sheetInfo.Columns)
+                                {
+                                    <tr class="@(col.IsSelected ? "table-primary" : "")">
+                                        <td>
+                                            <input type="checkbox" class="form-check-input" 
+                                                   @bind="col.IsSelected" />
+                                        </td>
+                                        <td>
+                                            <strong>@col.Name</strong>
+                                        </td>
+                                        <td>
+                                            @if (_createNewTable)
+                                            {
+                                                <input type="text" class="form-control form-control-sm" 
+                                                       @bind="col.TargetColumnName" 
+                                                       disabled="@(!col.IsSelected)" />
+                                            }
+                                            else
+                                            {
+                                                <select class="form-select form-select-sm" 
+                                                        @bind="col.MapToExistingColumn" 
+                                                        @bind:after="@(() => OnMapToExistingColumnChanged(col))"
+                                                        disabled="@(!col.IsSelected)">
+                                                    <option value="">-- Not Mapped --</option>
+                                                    @foreach (var dbCol in _existingTableColumns)
+                                                    {
+                                                        <option value="@dbCol">@dbCol</option>
+                                                    }
+                                                </select>
+                                            }
+                                        </td>
+                                        <td>
+                                            <select class="form-select form-select-sm" 
+                                                    @bind="col.DataType" 
+                                                    disabled="@(!col.IsSelected)">
+                                                @foreach (var type in Enum.GetValues<ColumnDataType>())
+                                                {
+                                                    <option value="@type">@type</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <small class="text-muted">
+                                                @string.Join(", ", _sheetInfo.SampleRows
+                                                    .Where(r => col.Index < r.Count)
+                                                    .Select(r => r[col.Index]?.ToString() ?? "")
+                                                    .Where(v => !string.IsNullOrEmpty(v))
+                                                    .Take(3))
+                                            </small>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="alert alert-info mt-3">
+                        <i class="bi bi-info-circle"></i>
+                        Selected columns: <strong>@_sheetInfo.Columns.Count(c => c.IsSelected)</strong>
+                        @if (!_createNewTable && _sheetInfo.Columns.Any(c => c.IsSelected && string.IsNullOrEmpty(c.MapToExistingColumn)))
+                        {
+                            <div class="alert alert-warning mt-2 mb-0">
+                                <i class="bi bi-exclamation-triangle"></i>
+                                <strong>Warning:</strong> Some selected columns are not mapped to database columns. Please map all columns before proceeding.
                             </div>
                         }
                     </div>
@@ -418,9 +450,9 @@
 @code {
     private List<Stepper<object>.StepDefinition> _steps = new()
     {
+        new() { Title = "Database" },
         new() { Title = "Google Sheets" },
         new() { Title = "Column Mapping" },
-        new() { Title = "Database" },
         new() { Title = "Review & Execute" }
     };
 
@@ -429,21 +461,23 @@
     private bool _isTestingConnection = false;
     private string? _errorMessage;
 
-    // Step 1: Google Sheets
-    private string _spreadsheetId = string.Empty;
-    private List<string> _availableSheets = new();
-    private string _selectedSheetName = string.Empty;
-    private SheetInfo? _sheetInfo;
-
-    // Step 2: Column Mapping (handled in _sheetInfo)
-
-    // Step 3: Database
+    // Step 1: Database
     private DatabaseType _databaseType = DatabaseType.PostgreSQL;
     private string _connectionString = string.Empty;
     private bool? _connectionTestResult;
     private bool _createNewTable = true;
     private string _targetTableName = string.Empty;
     private List<string> _availableTables = new();
+    private List<string> _existingTableColumns = new();
+    private TableSchema? _currentTableSchema = null;
+
+    // Step 2: Google Sheets
+    private string _spreadsheetId = string.Empty;
+    private List<string> _availableSheets = new();
+    private string _selectedSheetName = string.Empty;
+    private SheetInfo? _sheetInfo;
+
+    // Step 3: Column Mapping (handled in _sheetInfo)
 
     // Step 4: Migration
     private bool _migrationStarted = false;
@@ -532,8 +566,104 @@
         }
     }
 
+    private async Task LoadTableColumnsAsync(string tableName)
+    {
+        if (string.IsNullOrEmpty(tableName))
+        {
+            _existingTableColumns.Clear();
+            _currentTableSchema = null;
+            return;
+        }
+
+        try
+        {
+            var service = GetDatabaseService();
+            var schema = await service.GetTableSchemaAsync(_connectionString, tableName);
+            _currentTableSchema = schema;
+            _existingTableColumns = schema.Columns.Select(col => col.ColumnName).ToList();
+            
+            // Clear previous mappings when table changes
+            if (_sheetInfo != null)
+            {
+                foreach (var col in _sheetInfo.Columns)
+                {
+                    col.MapToExistingColumn = null;
+                    col.DataType = ColumnDataType.Text;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to load table columns: {ex.Message}";
+            _existingTableColumns.Clear();
+            _currentTableSchema = null;
+        }
+    }
+
+    private void OnMapToExistingColumnChanged(ColumnInfo column)
+    {
+        if (string.IsNullOrEmpty(column.MapToExistingColumn) || _currentTableSchema == null)
+        {
+            return;
+        }
+
+        // Find the corresponding database column and set the data type
+        var dbColumn = _currentTableSchema.Columns.FirstOrDefault(c => c.ColumnName == column.MapToExistingColumn);
+        if (dbColumn != null)
+        {
+            // Map database data type to ColumnDataType enum
+            column.DataType = MapDatabaseTypeToColumnDataType(dbColumn.DataType);
+        }
+    }
+
+    private ColumnDataType MapDatabaseTypeToColumnDataType(string databaseType)
+    {
+        var type = databaseType.ToLower().Trim();
+
+        // PostgreSQL types
+        if (type.Contains("int") || type == "bigint" || type == "smallint" || type == "serial" || type == "bigserial" || type == "smallserial")
+            return ColumnDataType.Integer;
+        if (type.Contains("numeric") || type.Contains("decimal") || type.Contains("real") || type.Contains("double"))
+            return ColumnDataType.Decimal;
+        if (type.Contains("bool"))
+            return ColumnDataType.Boolean;
+        if (type.Contains("date") || type.Contains("time") || type == "timestamp" || type.Contains("timestamp"))
+            return ColumnDataType.DateTime;
+        if (type.Contains("json"))
+            return ColumnDataType.Json;
+
+        // SQL Server types
+        if (type == "int" || type == "bigint" || type == "smallint" || type == "tinyint")
+            return ColumnDataType.Integer;
+        if (type == "float" || type == "real" || type == "numeric" || type == "decimal")
+            return ColumnDataType.Decimal;
+        if (type == "bit")
+            return ColumnDataType.Boolean;
+        if (type == "datetime" || type == "datetime2" || type == "smalldatetime" || type == "date" || type == "time" || type == "datetimeoffset")
+            return ColumnDataType.DateTime;
+        if (type.Contains("json"))
+            return ColumnDataType.Json;
+
+        // Default to Text
+        return ColumnDataType.Text;
+    }
+
     private async Task StartMigrationAsync()
     {
+        // Validate that all selected columns are properly mapped for existing tables
+        if (!_createNewTable && _sheetInfo != null)
+        {
+            var unmappedColumns = _sheetInfo.Columns
+                .Where(c => c.IsSelected && string.IsNullOrEmpty(c.MapToExistingColumn))
+                .ToList();
+            
+            if (unmappedColumns.Any())
+            {
+                _errorMessage = $"Please map all selected columns to database columns. Unmapped: {string.Join(", ", unmappedColumns.Select(c => c.Name))}";
+                return;
+            }
+        }
+
         _migrationStarted = true;
         _currentJobId = Guid.NewGuid();
 
@@ -549,7 +679,7 @@
                 {
                     SourceColumn = c.Name,
                     SourceIndex = c.Index,
-                    TargetColumn = c.TargetColumnName,
+                    TargetColumn = _createNewTable ? c.TargetColumnName : c.MapToExistingColumn!,
                     DataType = c.DataType
                 })
                 .ToList(),
@@ -563,8 +693,8 @@
         await MigrationJobService.CreateJobAsync(job);
         await MigrationJobService.EnqueueJobAsync(job);
 
-        // Connect to SignalR
-        await ConnectToSignalRAsync();
+        // Navigate to monitoring page
+        NavigationManager.NavigateTo($"/migration/monitor/{_currentJobId}");
     }
 
     private async Task ConnectToSignalRAsync()
@@ -599,9 +729,10 @@
     {
         return _currentStep switch
         {
-            0 => _sheetInfo != null,
-            1 => _sheetInfo?.Columns.Any(c => c.IsSelected) == true,
-            2 => _connectionTestResult == true && !string.IsNullOrEmpty(_targetTableName),
+            0 => _connectionTestResult == true && !string.IsNullOrEmpty(_targetTableName),
+            1 => _sheetInfo != null,
+            2 => _sheetInfo?.Columns.Any(c => c.IsSelected) == true && 
+                 (_createNewTable || _sheetInfo.Columns.Where(c => c.IsSelected).All(c => !string.IsNullOrEmpty(c.MapToExistingColumn))),
             3 => true,
             _ => false
         };

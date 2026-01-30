@@ -1,0 +1,394 @@
+@page "/migration/monitor/{jobId}"
+@rendermode InteractiveServer
+@inject MigrationJobService MigrationJobService
+@inject NavigationManager NavigationManager
+@using DataMigrator.Web.Models
+@using DataMigrator.Web.Services
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
+
+<PageTitle>Migration Progress</PageTitle>
+
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Migration Progress</h1>
+        @if (_job?.Status == MigrationStatus.Completed || _job?.Status == MigrationStatus.Failed)
+        {
+            <button type="button" class="btn btn-primary" @onclick="GoToHistory">
+                <i class="bi bi-arrow-left"></i> Back to History
+            </button>
+        }
+    </div>
+
+    @if (_isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3">Loading migration details...</p>
+        </div>
+    }
+    else if (_job == null)
+    {
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-circle"></i> Migration job not found.
+        </div>
+    }
+    else
+    {
+        <!-- Job Status Card -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Job Status</h5>
+                    @if (_job.Status == MigrationStatus.Completed)
+                    {
+                        <span class="badge bg-success">
+                            <i class="bi bi-check-circle"></i> Completed
+                        </span>
+                    }
+                    else if (_job.Status == MigrationStatus.InProgress)
+                    {
+                        <span class="badge bg-primary">
+                            <i class="bi bi-hourglass-split"></i> In Progress
+                        </span>
+                    }
+                    else if (_job.Status == MigrationStatus.Failed)
+                    {
+                        <span class="badge bg-danger">
+                            <i class="bi bi-x-circle"></i> Failed
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">
+                            <i class="bi bi-clock"></i> Pending
+                        </span>
+                    }
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>Job ID:</strong></p>
+                        <p class="text-monospace small">@_job.Id</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>Created:</strong></p>
+                        <p>@_job.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Source & Target Info -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <strong>Source: Google Sheets</strong>
+                    </div>
+                    <div class="card-body">
+                        <p><strong>Spreadsheet:</strong> @_job.SpreadsheetId.Substring(0, Math.Min(30, _job.SpreadsheetId.Length))...</p>
+                        <p><strong>Sheet Name:</strong> @_job.SheetName</p>
+                        <p><strong>Total Records:</strong> <span class="badge bg-info">@_job.TotalRecords</span></p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <strong>Target: @_job.DatabaseType Database</strong>
+                    </div>
+                    <div class="card-body">
+                        <p><strong>Table Name:</strong> @_job.TargetTable</p>
+                        <p><strong>Mode:</strong> @(_job.CreateNewTable ? "Create New Table" : "Use Existing Table")</p>
+                        <p><strong>Records Migrated:</strong> <span class="badge bg-success">@_job.RecordsMigrated</span></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Progress Bars -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Migration Progress</strong>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label mb-0">Data Migration</label>
+                        <span class="badge bg-primary">@GetProgressPercentage()%</span>
+                    </div>
+                    <div class="progress">
+                        <div class="progress-bar" role="progressbar" style="width: @GetProgressPercentage()%;" 
+                             aria-valuenow="@GetProgressPercentage()" aria-valuemin="0" aria-valuemax="100">
+                        </div>
+                    </div>
+                    <small class="text-muted">@_job.RecordsMigrated / @_job.TotalRecords records</small>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label mb-2"><strong>Current Operation:</strong></label>
+                    <p class="alert alert-info mb-0">
+                        @if (string.IsNullOrEmpty(_currentOperation))
+                        {
+                            <span>Waiting...</span>
+                        }
+                        else
+                        {
+                            <span>@_currentOperation</span>
+                        }
+                    </p>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label mb-2"><strong>Fetched Rows:</strong></label>
+                    <p class="alert alert-info mb-0">
+                        <i class="bi bi-download"></i> @_fetchedRowCount rows fetched from Google Sheets
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Timing Details -->
+        @if (_job.FetchDurationMs > 0 || _job.InsertDurationMs > 0)
+        {
+            <div class="card mb-4">
+                <div class="card-header">
+                    <strong>Timing Information</strong>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        @if (_job.FetchDurationMs > 0)
+                        {
+                            <div class="col-md-4">
+                                <div class="text-center">
+                                    <i class="bi bi-cloud-download" style="font-size: 2rem; color: #0d6efd;"></i>
+                                    <h6 class="mt-2">Fetch Time</h6>
+                                    <p class="h5">@FormatMilliseconds(_job.FetchDurationMs)</p>
+                                </div>
+                            </div>
+                        }
+                        @if (_job.InsertDurationMs > 0)
+                        {
+                            <div class="col-md-4">
+                                <div class="text-center">
+                                    <i class="bi bi-database" style="font-size: 2rem; color: #198754;"></i>
+                                    <h6 class="mt-2">Insert Time</h6>
+                                    <p class="h5">@FormatMilliseconds(_job.InsertDurationMs)</p>
+                                </div>
+                            </div>
+                        }
+                        @if (_job.FetchDurationMs > 0 && _job.InsertDurationMs > 0)
+                        {
+                            <div class="col-md-4">
+                                <div class="text-center">
+                                    <i class="bi bi-hourglass-end" style="font-size: 2rem; color: #fd7e14;"></i>
+                                    <h6 class="mt-2">Total Time</h6>
+                                    <p class="h5">@FormatMilliseconds(_job.FetchDurationMs + _job.InsertDurationMs)</p>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Error Message -->
+        @if (!string.IsNullOrEmpty(_job.ErrorMessage) && _job.Status == MigrationStatus.Failed)
+        {
+            <div class="card mb-4 border-danger">
+                <div class="card-header bg-danger text-white">
+                    <strong><i class="bi bi-exclamation-circle"></i> Error Details</strong>
+                </div>
+                <div class="card-body">
+                    <pre class="mb-0">@_job.ErrorMessage</pre>
+                </div>
+            </div>
+        }
+
+        <!-- Completion Message -->
+        @if (_job.Status == MigrationStatus.Completed)
+        {
+            <div class="alert alert-success" role="alert">
+                <h4 class="alert-heading"><i class="bi bi-check-circle"></i> Migration Completed!</h4>
+                <p>Successfully migrated <strong>@_job.RecordsMigrated</strong> records from Google Sheets to @_job.DatabaseType database.</p>
+                <hr>
+                <p class="mb-0">Completed at: @_job.CompletedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</p>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string? JobId { get; set; }
+
+    private MigrationJobModel? _job;
+    private bool _isLoading = true;
+    private string _currentOperation = string.Empty;
+    private int _fetchedRowCount = 0;
+    private HubConnection? _hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(JobId) || !Guid.TryParse(JobId, out var jobId))
+        {
+            _isLoading = false;
+            return;
+        }
+
+        // Load initial job data
+        _job = await MigrationJobService.GetJobByIdAsync(jobId);
+        _isLoading = false;
+
+        // Setup SignalR connection for real-time updates
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl(NavigationManager.ToAbsoluteUri("/migration-hub"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hubConnection.On<object>("ReceiveProgress", async (data) =>
+        {
+            try
+            {
+                var json = System.Text.Json.JsonSerializer.Serialize(data);
+                var doc = System.Text.Json.JsonDocument.Parse(json);
+                _currentOperation = doc.RootElement.GetProperty("currentOperation").GetString() ?? string.Empty;
+
+                // Refresh job data from database to get updated counts
+                if (!string.IsNullOrEmpty(JobId) && Guid.TryParse(JobId, out var jobId))
+                {
+                    _job = await MigrationJobService.GetJobByIdAsync(jobId);
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (Exception ex)
+            {
+                
+            }
+        });
+
+        _hubConnection.On<object>("ReceiveFetchedRows", async (data) =>
+        {
+            try
+            {
+                var json = System.Text.Json.JsonSerializer.Serialize(data);
+                var doc = System.Text.Json.JsonDocument.Parse(json);
+                _fetchedRowCount = doc.RootElement.GetProperty("fetchedRowCount").GetInt32();
+                
+                // Refresh job data from database to get updated counts
+                if (!string.IsNullOrEmpty(JobId) && Guid.TryParse(JobId, out var jobId))
+                {
+                    _job = await MigrationJobService.GetJobByIdAsync(jobId);
+                }
+                
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (Exception ex)
+            {
+
+            }
+        });
+
+        _hubConnection.On<object>("ReceiveStatus", async (data) =>
+        {
+            try
+            {
+                // Refresh job data when status changes
+                if (!string.IsNullOrEmpty(JobId) && Guid.TryParse(JobId, out var jobId))
+                {
+                    _job = await MigrationJobService.GetJobByIdAsync(jobId);
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (Exception ex)
+            {
+
+            }
+        });
+
+        _hubConnection.On<object>("ReceiveTimings", async (data) =>
+        {
+            try
+            {
+                // Refresh job data when timings are received
+                if (!string.IsNullOrEmpty(JobId) && Guid.TryParse(JobId, out var jobId))
+                {
+                    _job = await MigrationJobService.GetJobByIdAsync(jobId);
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (Exception ex)
+            {
+
+            }
+        });
+
+        await _hubConnection.StartAsync();
+        await _hubConnection.SendAsync("SubscribeToJob", JobId);
+        
+        // Periodic refresh as fallback (every 2 seconds) to ensure UI stays in sync
+        _ = Task.Run(async () =>
+        {
+            while (!string.IsNullOrEmpty(JobId) && Guid.TryParse(JobId, out var jobId))
+            {
+                try
+                {
+                    await Task.Delay(2000);
+                    var updatedJob = await MigrationJobService.GetJobByIdAsync(jobId);
+                    if (updatedJob != null && (_job == null || 
+                        _job.RecordsMigrated != updatedJob.RecordsMigrated ||
+                        _job.Status != updatedJob.Status ||
+                        _job.FetchDurationMs != updatedJob.FetchDurationMs ||
+                        _job.InsertDurationMs != updatedJob.InsertDurationMs))
+                    {
+                        _job = updatedJob;
+                        await InvokeAsync(StateHasChanged);
+                    }
+                    
+                    // Stop refreshing if migration is complete or failed
+                    if (updatedJob?.Status == MigrationStatus.Completed || updatedJob?.Status == MigrationStatus.Failed)
+                    {
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+
+                }
+            }
+        });
+    }
+
+    private int GetProgressPercentage()
+    {
+        if (_job?.TotalRecords == 0) return 0;
+        return _job != null ? (int)((double)_job.RecordsMigrated / _job.TotalRecords * 100) : 0;
+    }
+
+    private string FormatMilliseconds(int ms)
+    {
+        if (ms >= 60000)
+            return $"{ms / 60000}m {(ms % 60000) / 1000}s";
+        if (ms >= 1000)
+            return $"{ms / 1000}.{(ms % 1000) / 100}s";
+        return $"{ms}ms";
+    }
+
+    private void GoToHistory()
+    {
+        NavigationManager.NavigateTo("/migration/history");
+    }
+
+    async ValueTask IAsyncDisposable.DisposeAsync()
+    {
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+        }
+    }
+}

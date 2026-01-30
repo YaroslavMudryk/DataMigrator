@@ -17,6 +17,8 @@ public class MigrationJobModel
     public int RecordsMigrated { get; set; }
     public int TotalRecords { get; set; }
     public string? ErrorMessage { get; set; }
+    public int FetchDurationMs { get; set; }
+    public int InsertDurationMs { get; set; }
 }
 
 public class ColumnMapping

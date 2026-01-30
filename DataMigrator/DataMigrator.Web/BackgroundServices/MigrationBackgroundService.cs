@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using DataMigrator.Web.Models;
 using DataMigrator.Web.Services;
@@ -62,10 +63,19 @@ public class MigrationBackgroundService(
                 CurrentOperation = "Fetching data from Google Sheets..."
             });
 
-            var rows = await googleSheetsService.GetAllRowsAsync(job.SpreadsheetId, job.SheetName);
+            var fetchStopwatch = Stopwatch.StartNew();
+            var rows = await googleSheetsService.GetAllRowsAsync(job.SpreadsheetId, job.SheetName, 
+                (fetchedCount) => 
+                {
+                    // Send progress update for fetched rows
+                    _ = hubService.SendFetchedRowsUpdate(job.Id, fetchedCount);
+                });
+            fetchStopwatch.Stop();
+            var fetchDurationMs = (int)fetchStopwatch.ElapsedMilliseconds;
+            
             var totalRecords = rows.Count;
             
-            logger.LogInformation($"Fetched {totalRecords} rows from Google Sheets");
+            logger.LogInformation($"Fetched {totalRecords} rows from Google Sheets in {fetchDurationMs}ms");
             await jobService.UpdateJobProgressAsync(job.Id, 0, totalRecords);
 
             // Step 2: Create table if needed
@@ -87,6 +97,7 @@ public class MigrationBackgroundService(
             logger.LogInformation($"Inserting data into {job.TargetTable}");
             const int batchSize = 5000;
             int processedRecords = 0;
+            var insertStopwatch = Stopwatch.StartNew();
 
             for (int i = 0; i < rows.Count; i += batchSize)
             {
@@ -145,12 +156,16 @@ public class MigrationBackgroundService(
                 }
             }
 
+            insertStopwatch.Stop();
+            var insertDurationMs = (int)insertStopwatch.ElapsedMilliseconds;
+
             // Step 4: Mark as completed
-            await jobService.UpdateJobStatusAsync(job.Id, MigrationStatus.Completed);
+            await jobService.UpdateJobStatusAsync(job.Id, MigrationStatus.Completed, null, fetchDurationMs, insertDurationMs);
+            await hubService.SendTimingDetails(job.Id, fetchDurationMs, insertDurationMs);
             await hubService.SendStatusUpdate(job.Id, MigrationStatus.Completed, 
                 $"Migration completed successfully. {processedRecords} records migrated.");
 
-            logger.LogInformation($"Migration job {job.Id} completed successfully. Migrated {processedRecords} records.");
+            logger.LogInformation($"Migration job {job.Id} completed successfully. Migrated {processedRecords} records. Fetch: {fetchDurationMs}ms, Insert: {insertDurationMs}ms");
         }
         catch (Exception ex)
         {

@@ -136,6 +136,15 @@
                             </td>
                             <td>
                                 <div class="btn-group btn-group-sm">
+                                    @if (job.Status == MigrationStatus.InProgress)
+                                    {
+                                        <button type="button" 
+                                                class="btn btn-outline-info" 
+                                                @onclick="() => MonitorMigration(job)"
+                                                title="Monitor Progress">
+                                            <i class="bi bi-play-circle"></i> Monitor
+                                        </button>
+                                    }
                                     <button type="button" 
                                             class="btn btn-outline-primary" 
                                             @onclick="() => ShowDetails(job)"
@@ -183,6 +192,24 @@
                                                 @if (job.CompletedAt.HasValue)
                                                 {
                                                     <p><strong>Completed:</strong> @job.CompletedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</p>
+                                                }
+                                                @if (job.FetchDurationMs > 0 || job.InsertDurationMs > 0)
+                                                {
+                                                    <p><strong>Timing:</strong></p>
+                                                    <ul class="list-unstyled ps-3">
+                                                        @if (job.FetchDurationMs > 0)
+                                                        {
+                                                            <li>Fetch Time: @FormatMilliseconds(job.FetchDurationMs)</li>
+                                                        }
+                                                        @if (job.InsertDurationMs > 0)
+                                                        {
+                                                            <li>Insert Time: @FormatMilliseconds(job.InsertDurationMs)</li>
+                                                        }
+                                                        @if (job.FetchDurationMs > 0 && job.InsertDurationMs > 0)
+                                                        {
+                                                            <li>Total: @FormatMilliseconds(job.FetchDurationMs + job.InsertDurationMs)</li>
+                                                        }
+                                                    </ul>
                                                 }
                                             </div>
                                         </div>
@@ -312,6 +339,11 @@
         NavigationManager.NavigateTo("/migration/new");
     }
 
+    private void MonitorMigration(MigrationJobModel job)
+    {
+        NavigationManager.NavigateTo($"/migration/monitor/{job.Id}");
+    }
+
     private int GetProgressPercentage(MigrationJobModel job)
     {
         if (job.TotalRecords == 0) return 0;
@@ -325,5 +357,14 @@
         if (duration.TotalMinutes >= 1)
             return $"{duration.Minutes}m {duration.Seconds}s";
         return $"{duration.Seconds}s";
+    }
+
+    private string FormatMilliseconds(int ms)
+    {
+        if (ms >= 60000)
+            return $"{ms / 60000}m {(ms % 60000) / 1000}s";
+        if (ms >= 1000)
+            return $"{ms / 1000}.{(ms % 1000) / 100}s";
+        return $"{ms}ms";
     }
 }

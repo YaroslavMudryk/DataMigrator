@@ -14,4 +14,5 @@ public class ColumnInfo
     public bool IsSelected { get; set; }
     public ColumnDataType DataType { get; set; } = ColumnDataType.Text;
     public string TargetColumnName { get; set; } = string.Empty;
+    public string? MapToExistingColumn { get; set; }
 }
