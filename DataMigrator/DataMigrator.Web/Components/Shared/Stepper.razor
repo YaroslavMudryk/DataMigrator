@@ -1,0 +1,103 @@
+@typeparam TData
+
+<div class="stepper">
+    <div class="stepper-header">
+        @foreach (var (step, index) in Steps.Select((s, i) => (s, i)))
+        {
+            <div class="stepper-step @(index == CurrentStep ? "active" : "") @(index < CurrentStep ? "completed" : "")">
+                <div class="stepper-step-number">
+                    @if (index < CurrentStep)
+                    {
+                        <i class="bi bi-check-lg"></i>
+                    }
+                    else
+                    {
+                        @(index + 1)
+                    }
+                </div>
+                <div class="stepper-step-title">@step.Title</div>
+            </div>
+            @if (index < Steps.Count - 1)
+            {
+                <div class="stepper-line @(index < CurrentStep ? "completed" : "")"></div>
+            }
+        }
+    </div>
+
+    <div class="stepper-content">
+        @ChildContent
+    </div>
+
+    <div class="stepper-actions">
+        @if (CurrentStep > 0)
+        {
+            <button type="button" class="btn btn-secondary" @onclick="PreviousStep">
+                <i class="bi bi-arrow-left"></i> Previous
+            </button>
+        }
+
+        @if (CurrentStep < Steps.Count - 1)
+        {
+            <button type="button" class="btn btn-primary" @onclick="NextStep" disabled="@(!CanProceed)">
+                Next <i class="bi bi-arrow-right"></i>
+            </button>
+        }
+        else if (ShowFinishButton)
+        {
+            <button type="button" class="btn btn-success" @onclick="FinishStep" disabled="@(!CanProceed)">
+                <i class="bi bi-check-lg"></i> Finish
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public List<StepDefinition> Steps { get; set; } = new();
+
+    [Parameter]
+    public int CurrentStep { get; set; } = 0;
+
+    [Parameter]
+    public EventCallback<int> CurrentStepChanged { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public bool CanProceed { get; set; } = true;
+
+    [Parameter]
+    public bool ShowFinishButton { get; set; } = true;
+
+    [Parameter]
+    public EventCallback OnFinish { get; set; }
+
+    private async Task NextStep()
+    {
+        if (CurrentStep < Steps.Count - 1)
+        {
+            CurrentStep++;
+            await CurrentStepChanged.InvokeAsync(CurrentStep);
+        }
+    }
+
+    private async Task PreviousStep()
+    {
+        if (CurrentStep > 0)
+        {
+            CurrentStep--;
+            await CurrentStepChanged.InvokeAsync(CurrentStep);
+        }
+    }
+
+    private async Task FinishStep()
+    {
+        await OnFinish.InvokeAsync();
+    }
+
+    public class StepDefinition
+    {
+        public string Title { get; set; } = string.Empty;
+    }
+}

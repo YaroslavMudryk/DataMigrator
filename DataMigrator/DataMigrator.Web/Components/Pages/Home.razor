@@ -1,0 +1,109 @@
+﻿@page "/"
+
+<PageTitle>Data Migrator - Home</PageTitle>
+
+<div class="container-fluid py-5">
+    <div class="row">
+        <div class="col-lg-12">
+            <div class="text-center mb-5">
+                <h1 class="display-4">
+                    <i class="bi bi-arrow-left-right"></i> Data Migrator
+                </h1>
+                <p class="lead">
+                    Seamlessly migrate data from Google Sheets to PostgreSQL or SQL Server databases
+                </p>
+            </div>
+
+            <div class="row g-4 mb-5">
+                <div class="col-md-4">
+                    <div class="card h-100">
+                        <div class="card-body text-center">
+                            <i class="bi bi-google display-4 text-success mb-3"></i>
+                            <h5 class="card-title">Google Sheets Integration</h5>
+                            <p class="card-text">
+                                Connect to your Google Sheets using service account authentication. 
+                                Preview data structure and select columns to migrate.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="card h-100">
+                        <div class="card-body text-center">
+                            <i class="bi bi-database display-4 text-primary mb-3"></i>
+                            <h5 class="card-title">Multiple Database Support</h5>
+                            <p class="card-text">
+                                Migrate to PostgreSQL or SQL Server. Create new tables automatically 
+                                or map to existing database schemas.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="card h-100">
+                        <div class="card-body text-center">
+                            <i class="bi bi-bar-chart display-4 text-warning mb-3"></i>
+                            <h5 class="card-title">Real-Time Progress</h5>
+                            <p class="card-text">
+                                Monitor migrations in real-time with live progress updates. 
+                                Background processing keeps the app responsive.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center">
+                <h3 class="mb-4">Get Started</h3>
+                <div class="d-grid gap-2 d-sm-flex justify-content-sm-center">
+                    <a href="/migration/new" class="btn btn-primary btn-lg px-4 gap-3">
+                        <i class="bi bi-plus-lg"></i> Create New Migration
+                    </a>
+                    <a href="/migration/history" class="btn btn-outline-secondary btn-lg px-4">
+                        <i class="bi bi-clock-history"></i> View History
+                    </a>
+                </div>
+            </div>
+
+            <div class="row mt-5">
+                <div class="col-lg-8 mx-auto">
+                    <div class="alert alert-info">
+                        <h5><i class="bi bi-info-circle"></i> Quick Setup</h5>
+                        <ol class="mb-0">
+                            <li>Configure your Google Sheets service account in <code>appsettings.json</code></li>
+                            <li>Share your Google Sheet with the service account email</li>
+                            <li>Create a new migration and follow the step-by-step wizard</li>
+                            <li>Monitor progress and view migration history</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mt-4">
+                <div class="col-lg-10 mx-auto">
+                    <h4 class="text-center mb-4">Features</h4>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <ul class="list-unstyled">
+                                <li><i class="bi bi-check-circle text-success"></i> Rate limiting (300 req/min)</li>
+                                <li><i class="bi bi-check-circle text-success"></i> Batch processing (1000 rows)</li>
+                                <li><i class="bi bi-check-circle text-success"></i> Column type mapping</li>
+                                <li><i class="bi bi-check-circle text-success"></i> Data preview</li>
+                            </ul>
+                        </div>
+                        <div class="col-md-6">
+                            <ul class="list-unstyled">
+                                <li><i class="bi bi-check-circle text-success"></i> Transaction support</li>
+                                <li><i class="bi bi-check-circle text-success"></i> Rollback on failure</li>
+                                <li><i class="bi bi-check-circle text-success"></i> Migration history</li>
+                                <li><i class="bi bi-check-circle text-success"></i> Error tracking</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

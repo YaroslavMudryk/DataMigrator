@@ -416,3 +416,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# AppSettings Development
+/DataMigrator/DataMigrator.Web/appsettings.Development.json

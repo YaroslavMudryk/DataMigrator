@@ -1,0 +1,329 @@
+@page "/migration/history"
+@rendermode InteractiveServer
+@inject MigrationJobService MigrationJobService
+@inject PostgresService PostgresService
+@inject SqlServerService SqlServerService
+@inject NavigationManager NavigationManager
+@using DataMigrator.Web.Models
+@using DataMigrator.Web.Services
+
+<PageTitle>Migration History</PageTitle>
+
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>Migration History</h1>
+        <button type="button" class="btn btn-primary" @onclick="NavigateToNewMigration">
+            <i class="bi bi-plus-lg"></i> New Migration
+        </button>
+    </div>
+
+    @if (_isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3">Loading migration history...</p>
+        </div>
+    }
+    else if (!_jobs.Any())
+    {
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i>
+            No migrations found. <a href="/migration/new">Create your first migration</a>.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead class="table-light">
+                    <tr>
+                        <th>Status</th>
+                        <th>Source</th>
+                        <th>Target</th>
+                        <th>Records</th>
+                        <th>Started</th>
+                        <th>Duration</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var job in _jobs)
+                    {
+                        <tr>
+                            <td>
+                                @if (job.Status == MigrationStatus.Completed)
+                                {
+                                    <span class="badge bg-success">
+                                        <i class="bi bi-check-circle"></i> Completed
+                                    </span>
+                                }
+                                else if (job.Status == MigrationStatus.InProgress)
+                                {
+                                    <span class="badge bg-primary">
+                                        <i class="bi bi-hourglass-split"></i> In Progress
+                                    </span>
+                                }
+                                else if (job.Status == MigrationStatus.Failed)
+                                {
+                                    <span class="badge bg-danger">
+                                        <i class="bi bi-x-circle"></i> Failed
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">
+                                        <i class="bi bi-clock"></i> Pending
+                                    </span>
+                                }
+                            </td>
+                            <td>
+                                <div>
+                                    <strong>@job.SheetName</strong>
+                                </div>
+                                <small class="text-muted">@job.SpreadsheetId.Substring(0, Math.Min(20, job.SpreadsheetId.Length))...</small>
+                            </td>
+                            <td>
+                                <div>
+                                    <strong>@job.TargetTable</strong>
+                                </div>
+                                <small class="text-muted">
+                                    @job.DatabaseType
+                                    @if (job.CreateNewTable)
+                                    {
+                                        <span class="badge bg-info">New Table</span>
+                                    }
+                                </small>
+                            </td>
+                            <td>
+                                @if (job.TotalRecords > 0)
+                                {
+                                    <div>
+                                        <strong>@job.RecordsMigrated</strong> / @job.TotalRecords
+                                    </div>
+                                    <div class="progress" style="height: 4px;">
+                                        <div class="progress-bar" 
+                                             role="progressbar" 
+                                             style="width: @GetProgressPercentage(job)%">
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">-</span>
+                                }
+                            </td>
+                            <td>
+                                <div>@job.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy")</div>
+                                <small class="text-muted">@job.CreatedAt.ToLocalTime().ToString("HH:mm:ss")</small>
+                            </td>
+                            <td>
+                                @if (job.StartedAt.HasValue && job.CompletedAt.HasValue)
+                                {
+                                    var duration = job.CompletedAt.Value - job.StartedAt.Value;
+                                    <span>@FormatDuration(duration)</span>
+                                }
+                                else if (job.StartedAt.HasValue)
+                                {
+                                    var duration = DateTime.UtcNow - job.StartedAt.Value;
+                                    <span class="text-muted">@FormatDuration(duration) (running)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">-</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" 
+                                            class="btn btn-outline-primary" 
+                                            @onclick="() => ShowDetails(job)"
+                                            title="View Details">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                    @if (job.Status == MigrationStatus.Failed && job.RecordsMigrated > 0)
+                                    {
+                                        <button type="button" 
+                                                class="btn btn-outline-warning" 
+                                                @onclick="() => RollbackMigration(job)"
+                                                title="Rollback">
+                                            <i class="bi bi-arrow-counterclockwise"></i>
+                                        </button>
+                                    }
+                                    <button type="button" 
+                                            class="btn btn-outline-danger" 
+                                            @onclick="() => DeleteJob(job)"
+                                            title="Delete">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        @if (_selectedJob?.Id == job.Id)
+                        {
+                            <tr>
+                                <td colspan="7" class="bg-light">
+                                    <div class="p-3">
+                                        <h5>Migration Details</h5>
+                                        <div class="row">
+                                            <div class="col-md-6">
+                                                <p><strong>Job ID:</strong> @job.Id</p>
+                                                <p><strong>Spreadsheet ID:</strong> @job.SpreadsheetId</p>
+                                                <p><strong>Sheet Name:</strong> @job.SheetName</p>
+                                                <p><strong>Target Table:</strong> @job.TargetTable</p>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <p><strong>Database Type:</strong> @job.DatabaseType</p>
+                                                <p><strong>Created:</strong> @job.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</p>
+                                                @if (job.StartedAt.HasValue)
+                                                {
+                                                    <p><strong>Started:</strong> @job.StartedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</p>
+                                                }
+                                                @if (job.CompletedAt.HasValue)
+                                                {
+                                                    <p><strong>Completed:</strong> @job.CompletedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</p>
+                                                }
+                                            </div>
+                                        </div>
+                                        
+                                        @if (!string.IsNullOrEmpty(job.ErrorMessage))
+                                        {
+                                            <div class="alert alert-danger mt-3">
+                                                <h6>Error Message:</h6>
+                                                <pre class="mb-0">@job.ErrorMessage</pre>
+                                            </div>
+                                        }
+
+                                        <h6 class="mt-3">Column Mappings:</h6>
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Source Column</th>
+                                                        <th>Target Column</th>
+                                                        <th>Data Type</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var mapping in job.ColumnMappings)
+                                                    {
+                                                        <tr>
+                                                            <td>@mapping.SourceColumn</td>
+                                                            <td>@mapping.TargetColumn</td>
+                                                            <td><span class="badge bg-info">@mapping.DataType</span></td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<MigrationJobModel> _jobs = new();
+    private bool _isLoading = true;
+    private MigrationJobModel? _selectedJob;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadJobsAsync();
+    }
+
+    private async Task LoadJobsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _jobs = await MigrationJobService.GetAllJobsAsync();
+        }
+        catch (Exception ex)
+        {
+            // Handle error
+            Console.WriteLine($"Error loading jobs: {ex.Message}");
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void ShowDetails(MigrationJobModel job)
+    {
+        if (_selectedJob?.Id == job.Id)
+        {
+            _selectedJob = null;
+        }
+        else
+        {
+            _selectedJob = job;
+        }
+    }
+
+    private async Task RollbackMigration(MigrationJobModel job)
+    {
+        try
+        {
+            IDatabaseService service = job.DatabaseType == DatabaseType.PostgreSQL 
+                ? (IDatabaseService)PostgresService 
+                : SqlServerService;
+
+            await service.DeleteAllRecordsAsync(job.ConnectionString, job.TargetTable);
+            
+            await MigrationJobService.UpdateJobStatusAsync(
+                job.Id, 
+                MigrationStatus.Failed, 
+                "Rolled back - all records deleted");
+            
+            await LoadJobsAsync();
+        }
+        catch (Exception ex)
+        {
+            // Handle error
+            Console.WriteLine($"Error rolling back: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteJob(MigrationJobModel job)
+    {
+        if (await ConfirmDelete())
+        {
+            await MigrationJobService.DeleteJobAsync(job.Id);
+            await LoadJobsAsync();
+        }
+    }
+
+    private async Task<bool> ConfirmDelete()
+    {
+        // In a real implementation, use a modal or JS confirm
+        return true;
+    }
+
+    private void NavigateToNewMigration()
+    {
+        NavigationManager.NavigateTo("/migration/new");
+    }
+
+    private int GetProgressPercentage(MigrationJobModel job)
+    {
+        if (job.TotalRecords == 0) return 0;
+        return (int)((double)job.RecordsMigrated / job.TotalRecords * 100);
+    }
+
+    private string FormatDuration(TimeSpan duration)
+    {
+        if (duration.TotalHours >= 1)
+            return $"{duration.Hours}h {duration.Minutes}m";
+        if (duration.TotalMinutes >= 1)
+            return $"{duration.Minutes}m {duration.Seconds}s";
+        return $"{duration.Seconds}s";
+    }
+}
